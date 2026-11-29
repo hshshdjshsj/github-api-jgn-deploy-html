@@ -375,7 +375,8 @@ async function dbFetch(path, options = {}, target = '') {
     const selector = target === 'security' && method === 'GET' && parsedPathV547.pathname === '/rest/v1/dirac_s2s_security'
       ? parsedPathV547.searchParams.get('security_key') : '';
     const shareRead = /^eq\.s2s-admin-v405:document-share-v1:(?:manifest:[A-Za-z0-9_-]{32}|chunk:[A-Za-z0-9_-]{32}:[0-3](?::part:(?:[1-9]|1[01]))?)$/.test(selector || '');
-    const compactStorageV539 = storage.request(cleanPath, method, storedBodyV539, options.prefer || '', shareRead ? 'admin' : storage.owner(options.body));
+    const sharePartsRead = /^in\.\((s2s-admin-v405:document-share-v1:chunk:[A-Za-z0-9_-]{32}:[0-3]:part:)(?:[1-9]|1[01])(?:,\1(?:[1-9]|1[01])){0,10}\)$/.test(selector || '');
+    const compactStorageV539 = storage.request(cleanPath, method, storedBodyV539, options.prefer || '', shareRead || sharePartsRead ? 'admin' : storage.owner(options.body));
     const wireBodyV539 = compactStorageV539 ? compactStorageV539.body : storedBodyV539;
     if (wireBodyV539 !== undefined) headers['Content-Type'] = 'application/json';
     const response = await ADMIN_STANDALONE_FETCH(creds.url + (compactStorageV539 ? compactStorageV539.path : require('../lib/data-protection.js').storagePathV1(cleanPath)), { method: compactStorageV539 ? compactStorageV539.method : method, headers, body: wireBodyV539 === undefined ? undefined : JSON.stringify(wireBodyV539), redirect: 'error', signal: controller.signal });
@@ -1738,7 +1739,7 @@ function documentMailDetailsHtmlV1(details) {
   const metaHtml = meta.map(row => '<tr><td width="34%" style="width:34%;padding:9px 10px;border-bottom:1px solid #d9dee4;font-size:12px;line-height:1.55;color:#596675;vertical-align:top;word-break:break-word;overflow-wrap:anywhere">' + mailEscape(row[0]) + '</td>' + cell(row[1]) + '</tr>').join('');
   let body = '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#ffffff" style="width:100%;table-layout:fixed;border-collapse:collapse;background-color:#ffffff">' + metaHtml + '</table>';
   if (details.items.length) {
-    const rows = details.items.map((item, index) => '<tr><td style="padding:14px 0;border-bottom:1px solid #d9dee4;color:#202b38;font-size:13px;line-height:1.55;word-break:break-word;overflow-wrap:anywhere"><strong>' + String(index + 1) + '. ' + mailEscape(item.description).replace(/\n/g, '<br>') + '</strong>' + (item.productCode ? '<br><span style="color:#596675;font-size:12px">Kode: ' + mailEscape(item.productCode) + '</span>' : '') + '<br>Jumlah: ' + mailEscape(item.quantity + ' ' + item.unit) + (optionalItems ? '' : '<br>Harga satuan: ' + mailEscape(documentMailMoneyV1(item.price, details.currency)) + '<br><strong>Total item: ' + mailEscape(documentMailMoneyV1(item.total, details.currency)) + '</strong>') + '</td></tr>').join('');
+    const rows = details.items.map((item, index) => '<tr><td bgcolor="' + (index % 2 ? '#f3f6fa' : '#ffffff') + '" style="padding:12px 10px;border-bottom:1px solid #d9dee4;font-size:13px;line-height:1.6;word-break:break-word;overflow-wrap:anywhere"><strong style="color:#19354d">' + String(index + 1) + '. ' + mailEscape(item.description).replace(/\n/g, '<br>') + '</strong>' + (item.productCode ? '<br><span style="color:#596675;font-size:12px">Kode: ' + mailEscape(item.productCode) + '</span>' : '') + '<br><span style="color:#43566a">Jumlah: ' + mailEscape(item.quantity + ' ' + item.unit) + (optionalItems ? '' : ' &nbsp;&middot;&nbsp; Harga satuan: ' + mailEscape(documentMailMoneyV1(item.price, details.currency))) + '</span>' + (optionalItems ? '' : '<br><strong style="color:#19354d">Total item: ' + mailEscape(documentMailMoneyV1(item.total, details.currency)) + '</strong>') + '</td></tr>').join('');
     body += '<h2 style="margin:24px 0 0;font-size:16px;line-height:1.4;font-weight:700;color:#202b38">Rincian produk / jasa</h2><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#ffffff" style="width:100%;table-layout:fixed;border-collapse:collapse;background-color:#ffffff">' + rows + '</table>';
     if (!optionalItems && !['delivery', 'handover'].includes(details.kind)) body += '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#ffffff" style="width:100%;table-layout:fixed;margin:10px 0 0;border-collapse:collapse;background-color:#ffffff"><tr>' + cell('Subtotal', 'left', 30) + cell(documentMailMoneyV1(details.subtotal, details.currency), 'right') + '</tr><tr>' + cell('Diskon') + cell(documentMailMoneyV1(details.discount, details.currency), 'right') + '</tr><tr>' + cell('Ongkos kirim') + cell(documentMailMoneyV1(details.shipping, details.currency), 'right') + '</tr><tr>' + cell('PPN') + cell(documentMailMoneyV1(details.tax, details.currency), 'right') + '</tr><tr><td style="padding:13px 10px;border-top:2px solid #202b38;color:#202b38;font-size:14px;font-weight:700;word-break:break-word;overflow-wrap:anywhere">Total</td><td align="right" style="padding:13px 10px;border-top:2px solid #202b38;color:#202b38;font-size:14px;font-weight:700;word-break:break-word;overflow-wrap:anywhere">' + mailEscape(documentMailMoneyV1(details.total, details.currency)) + '</td></tr></table>';
   }
@@ -1758,19 +1759,28 @@ function documentCustomerMailHtmlV1(message) {
   const target = mailEscape(message.documentUrl || ''), targetHost = message.documentUrl ? mailEscape(new URL(message.documentUrl).hostname) : '';
   const expires = message.documentShareExpiresAt ? new Date(message.documentShareExpiresAt) : null;
   const expiry = expires && Number.isFinite(expires.getTime()) ? expires.toLocaleString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' }) + ' WIB' : 'masa berlaku berakhir';
-  const site = mailEscape(parts.siteUrl || ''), support = mailEscape(parts.supportEmail || '');
+  const site = mailEscape(parts.siteUrl || ''), support = mailEscape(parts.supportEmail || ''), care = mailEscape(parts.careEmail || '');
+  const total = ['invoice','proforma','quotation','purchase','receipt'].includes(details.kind) ? documentMailMoneyV1(details.total, details.currency) : '';
+  const cta = target ? '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;table-layout:fixed;margin:16px 0 0;border-collapse:separate"><tr><td align="center" bgcolor="#173950" style="background-color:#173950;border-radius:8px;border:1px solid #173950"><a href="' + target + '" style="display:block;padding:15px 10px;color:#ffffff;font-size:15px;line-height:1.5;font-weight:700;text-decoration:none;word-break:break-word;overflow-wrap:anywhere"><font color="#ffffff">Lihat ' + mailEscape(label.toLowerCase()) + ' online &rsaquo;</font></a></td></tr></table><p style="margin:8px 0 0;font-size:12px;line-height:1.5;color:#596675;text-align:center;word-break:break-word;overflow-wrap:anywhere">' + targetHost + '</p>' : '';
   return '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>' + heading + '</title></head>'
-    + '<body bgcolor="#f3f4f6" style="margin:0;padding:0;background-color:#f3f4f6;font-family:Arial,Helvetica,sans-serif;color:#202b38"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#f3f4f6" style="width:100%;border-collapse:collapse;background-color:#f3f4f6"><tr><td align="center" style="padding:12px">'
-    + '<table role="presentation" width="640" cellspacing="0" cellpadding="0" border="0" bgcolor="#ffffff" style="width:100%;max-width:640px;table-layout:fixed;border-collapse:collapse;background-color:#ffffff"><tr><td style="padding:22px 20px 18px;border-bottom:2px solid #202b38;word-break:break-word;overflow-wrap:anywhere"><div style="font-size:18px;line-height:1.4;font-weight:700;color:#202b38">' + issuer + '</div><div style="margin-top:5px;font-size:12px;line-height:1.5;color:#596675">' + mailEscape(label) + '</div></td></tr>'
-    + '<tr><td style="padding:22px 20px;word-break:break-word;overflow-wrap:anywhere"><h1 style="margin:0 0 18px;font-size:23px;line-height:1.35;font-weight:700;color:#202b38">' + heading + '</h1><div style="margin:0 0 22px;font-size:14px;line-height:1.7;color:#202b38;word-break:break-word;overflow-wrap:anywhere">' + content + '</div>'
+    + '<body bgcolor="#e8edf2" style="margin:0;padding:0;background-color:#e8edf2;font-family:Arial,Helvetica,sans-serif;color:#202b38"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#e8edf2" style="width:100%;border-collapse:collapse;background-color:#e8edf2"><tr><td align="center" style="padding:12px 8px">'
+    + '<table role="presentation" width="640" cellspacing="0" cellpadding="0" border="0" bgcolor="#ffffff" style="width:100%;max-width:640px;table-layout:fixed;border-collapse:separate;border-spacing:0;background-color:#ffffff;border:1px solid #ccd6df">'
+    + '<tr><td height="5" bgcolor="#bf9855" style="height:5px;line-height:5px;font-size:0;background-color:#bf9855">&nbsp;</td></tr>'
+    + '<tr><td bgcolor="#132e43" style="padding:24px 18px 22px;background-color:#132e43;color:#ffffff;word-break:break-word;overflow-wrap:anywhere"><div style="font-size:20px;line-height:1.4;font-weight:700;color:#ffffff"><font color="#ffffff">' + issuer + '</font></div><div style="margin-top:10px;font-size:11px;line-height:1.5;font-weight:700;letter-spacing:1px;color:#efcf91"><font color="#efcf91">' + mailEscape(label.toUpperCase()) + '</font></div><h1 style="margin:9px 0 0;font-size:23px;line-height:1.35;color:#ffffff"><font color="#ffffff">' + heading + '</font></h1></td></tr>'
+    + '<tr><td style="padding:20px 16px 0;word-break:break-word;overflow-wrap:anywhere"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#eef3f7" style="width:100%;table-layout:fixed;border-collapse:collapse;background-color:#eef3f7"><tr><td style="padding:14px 12px;border-left:4px solid #bf9855;word-break:break-word;overflow-wrap:anywhere"><div style="font-size:12px;color:#596675">Nomor dokumen</div><div style="margin-top:4px;font-size:13px;font-weight:700;color:#19354d">' + mailEscape(details.reference) + '</div>' + (total ? '<div style="margin-top:12px;font-size:12px;color:#596675">' + (details.kind === 'receipt' ? 'Jumlah diterima' : 'Total dokumen') + '</div><div style="margin-top:4px;font-size:24px;font-weight:700;line-height:1.35;color:#19354d">' + mailEscape(total) + '</div>' : '') + '</td></tr></table>' + cta + '</td></tr>'
+    + '<tr><td style="padding:20px 16px 24px;word-break:break-word;overflow-wrap:anywhere"><div style="margin:0 0 20px;font-size:14px;line-height:1.75;color:#202b38;word-break:break-word;overflow-wrap:anywhere">' + content + '</div>'
     + documentMailDetailsHtmlV1(details)
-    + (message.attachment ? '<p style="margin:22px 0 0;font-size:13px;line-height:1.6;color:#596675;word-break:break-word;overflow-wrap:anywhere">Lampiran PDF: ' + mailEscape(message.attachment.name) + '</p>' : '')
-    + (target ? '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;table-layout:fixed;margin:20px 0 0;border-collapse:collapse"><tr><td align="center" bgcolor="#203c56" style="background-color:#203c56"><a href="' + target + '" style="display:block;padding:14px 12px;color:#ffffff;font-size:14px;line-height:1.5;font-weight:700;text-decoration:none;word-break:break-word;overflow-wrap:anywhere">Lihat ' + mailEscape(label.toLowerCase()) + ' online</a></td></tr></table><p style="margin:7px 0 0;font-size:12px;line-height:1.5;color:#596675;text-align:center;word-break:break-word;overflow-wrap:anywhere">' + targetHost + '</p>' : '')
-    + '<p style="margin:22px 0 0;font-size:12px;line-height:1.65;color:#596675">Dokumen ini hanya ditujukan kepada penerima yang tercantum. Tautan online bersifat pribadi dan berlaku sampai ' + mailEscape(expiry) + '. Jangan teruskan tautan kepada pihak lain.</p></td></tr>'
-    + '<tr><td style="padding:18px 20px;border-top:1px solid #d9dee4;font-size:12px;line-height:1.7;color:#596675;word-break:break-word;overflow-wrap:anywhere"><strong style="color:#202b38">Bantuan</strong><br>Untuk pertanyaan tentang dokumen ini, balas email ini.'
-    + (site ? '<br>Website: <a href="' + site + '" style="color:#203c56;text-decoration:underline">' + site + '</a>' : '')
-    + (support ? '<br>Email: <a href="mailto:' + support + '" style="color:#203c56;text-decoration:underline">' + support + '</a>' : '')
-    + '<br>WhatsApp: <a href="https://wa.me/6287892523968" style="color:#203c56;text-decoration:underline">0878 9252 3968</a><p style="margin:12px 0 0">Jangan bagikan kata sandi, kode verifikasi, PIN, CVV, passkey, atau data akses akun melalui balasan email, telepon, maupun media sosial.</p></td></tr></table></td></tr></table></body></html>';
+    + (message.attachment ? '<p style="margin:18px 0 0;padding:12px;background-color:#eef3f7;font-size:12px;line-height:1.6;color:#43566a;word-break:break-word;overflow-wrap:anywhere"><strong>Lampiran PDF</strong><br>' + mailEscape(message.attachment.name) + '</p>' : '')
+    + '<p style="margin:16px 0 0;font-size:12px;line-height:1.65;color:#596675">Dokumen ini hanya ditujukan kepada penerima yang tercantum. Tautan online bersifat pribadi dan berlaku sampai ' + mailEscape(expiry) + '. Jangan teruskan tautan kepada pihak lain.</p></td></tr>'
+    + '<tr><td bgcolor="#132e43" style="padding:18px 16px 8px;background-color:#132e43;color:#e2e8f0;font-size:13px;line-height:1.7;word-break:break-word;overflow-wrap:anywhere"><strong style="font-size:16px;color:#ffffff"><font color="#ffffff">Bantuan pelanggan</font></strong><br>Untuk pertanyaan tentang dokumen ini, balas email ini.'
+    + (site ? '<br>Website: <a href="' + site + '" style="color:#e2e8f0;text-decoration:underline">' + site + '</a>' : '')
+    + (support ? '<br>Support: <a href="mailto:' + support + '" style="color:#e2e8f0;text-decoration:underline">' + support + '</a>' : '')
+    + (care ? '<br>Customer care: <a href="mailto:' + care + '" style="color:#e2e8f0;text-decoration:underline">' + care + '</a>' : '')
+    + '<br>WhatsApp: <a href="https://wa.me/6287892523968" style="color:#e2e8f0;text-decoration:underline">0878 9252 3968</a></td></tr>'
+    + '<tr><td bgcolor="#132e43" style="padding:0;background-color:#132e43"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;table-layout:fixed;border-collapse:collapse">' + adminSocialGridHtml() + '</table></td></tr>'
+    + '<tr><td style="padding:0 0 16px">' + adminExecutiveEscalationHtml(support) + '</td></tr>'
+    + '<tr><td bgcolor="#eef3f7" style="padding:14px 16px;font-size:12px;line-height:1.65;color:#596675;background-color:#eef3f7">Jangan bagikan kata sandi, kode verifikasi, PIN, CVV, passkey, atau data akses akun melalui balasan email, telepon, maupun media sosial.</td></tr>'
+    + '<tr><td height="4" bgcolor="#bf9855" style="height:4px;line-height:4px;font-size:0;background-color:#bf9855">&nbsp;</td></tr></table></td></tr></table></body></html>';
 }
 function customerMailHtml(message) {
   if (message.documentDetails) return documentCustomerMailHtmlV1(message);
@@ -3805,7 +3815,8 @@ function documentShareRecordOwnerValidV1(record) {
   return record && (record.__dirac_storage_owner_v539 === undefined || record.__dirac_storage_owner_v539 === 'admin');
 }
 function documentShareChunkBytesV1(result, shareId, index, expectedBytes) {
-  if (!result || result.ok !== true || result.found !== true || !result.record || typeof result.record !== 'object' || Array.isArray(result.record)) documentErrorV464('SHARE_FILE_MISSING', 404);
+  if (!result || result.ok !== true) documentErrorV464('SHARE_STORAGE_UNAVAILABLE', 503);
+  if (result.found !== true || !result.record || typeof result.record !== 'object' || Array.isArray(result.record)) documentErrorV464('SHARE_FILE_MISSING', 404);
   const record = result.record;
   const keys = Object.keys(record).filter(name => name !== '__dirac_storage_owner_v539').sort().join(',');
   if (!documentShareRecordOwnerValidV1(record) || keys !== 'ciphertext,index,share_id,version'
@@ -3833,14 +3844,26 @@ async function documentShareReadChunkV2(result, shareId, index, expectedBytes, a
       || partCount < 2 || partCount > 12 || record.part_count !== partCount
       || typeof record.ciphertext !== 'string' || record.ciphertext.length !== DOCUMENT_SHARE_FILE_PART_CHARS_V2
       || !/^[A-Za-z0-9_-]+$/.test(record.ciphertext)) documentErrorV464('SHARE_FILE_INVALID', 404);
-  const readPart = async part => {
+  // At most eleven exact keys from this validated share/chunk, using the existing
+  // owner-scoped storage RPC and the existing 1 MiB response limit (<= 660 KiB ciphertext).
+  const partKeys = [1,2,3,4,5,6,7,8,9,10,11].slice(0, partCount - 1)
+    .map(part => documentShareFilePartKeyV2(shareId, index, part));
+  assertContext();
+  const batch = await dbFetch('/rest/v1/dirac_s2s_security?select=security_key,record_json,expires_at&security_key=in.('
+    + partKeys.map(encodeURIComponent).join(',') + ')&limit=' + partKeys.length, { method: 'GET' }, 'security');
+  assertContext();
+  if (!batch || batch.ok !== true || !Array.isArray(batch.data) || batch.data.length > partKeys.length) documentErrorV464('SHARE_STORAGE_UNAVAILABLE', 503);
+  const partRows = new Map(batch.data.map(row => [row && row.security_key, row]));
+  if (partRows.size !== batch.data.length || batch.data.some(row => !row || !partKeys.includes(row.security_key))) documentErrorV464('SHARE_STORAGE_UNAVAILABLE', 503);
+  const readPart = part => {
     assertContext();
     if (part >= partCount) return '';
-    const stored = await securityRead(documentShareFilePartKeyV2(shareId, index, part));
-    assertContext();
-    if (!stored || stored.ok !== true || stored.found !== true || !stored.record
-        || typeof stored.record !== 'object' || Array.isArray(stored.record)) documentErrorV464('SHARE_FILE_MISSING', 404);
-    const fragment = stored.record;
+    const row = partRows.get(partKeys[part - 1]);
+    if (!row) documentErrorV464('SHARE_FILE_MISSING', 404);
+    const expires = Date.parse(String(row.expires_at || ''));
+    if (!Number.isFinite(expires) || !row.record_json || typeof row.record_json !== 'object' || Array.isArray(row.record_json)) documentErrorV464('SHARE_STORAGE_UNAVAILABLE', 503);
+    if (expires <= Date.now()) documentErrorV464('SHARE_FILE_MISSING', 404);
+    const fragment = row.record_json;
     const fragmentKeys = Object.keys(fragment).filter(name => name !== '__dirac_storage_owner_v539').sort().join(',');
     const expectedLength = Math.min(DOCUMENT_SHARE_FILE_PART_CHARS_V2, expectedChars - part * DOCUMENT_SHARE_FILE_PART_CHARS_V2);
     if (!documentShareRecordOwnerValidV1(fragment) || fragmentKeys !== 'ciphertext,index,part,share_id,version'
@@ -3849,10 +3872,10 @@ async function documentShareReadChunkV2(result, shareId, index, expectedBytes, a
         || fragment.ciphertext.length !== expectedLength || !/^[A-Za-z0-9_-]+$/.test(fragment.ciphertext)) documentErrorV464('SHARE_FILE_INVALID', 404);
     return fragment.ciphertext;
   };
-  const [part1, part2, part3, part4, part5, part6, part7, part8, part9, part10, part11] = await Promise.all([
+  const [part1, part2, part3, part4, part5, part6, part7, part8, part9, part10, part11] = [
     readPart(1), readPart(2), readPart(3), readPart(4), readPart(5), readPart(6),
     readPart(7), readPart(8), readPart(9), readPart(10), readPart(11)
-  ]);
+  ];
   assertContext();
   return documentShareChunkBytesV1({ ok: true, found: true, record: {
     version: DOCUMENT_SHARE_FILE_CHUNK_VERSION_V1, share_id: shareId, index,
@@ -4015,7 +4038,8 @@ async function documentSharePublicReadV2(token, assertContext) {
   assertContext();
   const share = decoded.document, manifestResult = await securityRead(documentShareFileManifestKeyV1(share.share_id));
   assertContext();
-  if (!manifestResult || manifestResult.ok !== true || manifestResult.found !== true || !manifestResult.record
+  if (!manifestResult || manifestResult.ok !== true) documentErrorV464('SHARE_STORAGE_UNAVAILABLE', 503);
+  if (manifestResult.found !== true || !manifestResult.record
       || typeof manifestResult.record !== 'object' || Array.isArray(manifestResult.record)) documentErrorV464('SHARE_FILE_MISSING', 404);
   const manifest = manifestResult.record;
   const manifestKeys = Object.keys(manifest).filter(name => name !== '__dirac_storage_owner_v539').sort().join(',');
@@ -4914,6 +4938,11 @@ async function documentShareHandlerV1(req, res) {
       : status === 415 ? 'DOCUMENT_SHARE_REQUEST_UNSUPPORTED'
       : status === 403 ? 'DOCUMENT_SHARE_ACCESS_DENIED'
       : 'DOCUMENT_SHARE_UNAVAILABLE';
+    const diagnosticCode = String(error && error.code || '');
+    documentDiagnosticLogV1('document_share_public_failed', {
+      error_code: /^(?:ADMIN_[A-Z0-9_]+|DOCUMENT_SHARE_[A-Z0-9_]+|CENTRAL_PIPELINE_REQUIRED)$/.test(diagnosticCode) ? diagnosticCode.slice(0, 100) : 'UNCLASSIFIED',
+      status, elapsed_ms: Math.max(0, Date.now() - ctx.startedAt)
+    });
     documentShareSendErrorV1(res, status, code, ctx.origin);
   } finally {
     if (ctx.outputFile && !ctx.outputCommitted) { ctx.outputFile.fill(0); ctx.outputFile = null; }
