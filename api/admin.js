@@ -3788,14 +3788,13 @@ async function documentShareStoreFileV1(shareId, fileBytes, fileSha, expiresAt, 
     const chunk1 = encrypted.subarray(DOCUMENT_SHARE_FILE_CHUNK_BYTES_V1, DOCUMENT_SHARE_FILE_CHUNK_BYTES_V1 * 2);
     const chunk2 = encrypted.subarray(DOCUMENT_SHARE_FILE_CHUNK_BYTES_V1 * 2, DOCUMENT_SHARE_FILE_CHUNK_BYTES_V1 * 3);
     const chunk3 = encrypted.subarray(DOCUMENT_SHARE_FILE_CHUNK_BYTES_V1 * 3, DOCUMENT_SHARE_FILE_CHUNK_BYTES_V1 * 4);
-    const claimed = await Promise.all([
-      documentShareStoreChunkV2(shareId, 0, chunk0.toString('base64url'), ttl, assertContext),
-      documentShareStoreChunkV2(shareId, 1, chunk1.toString('base64url'), ttl, assertContext),
-      documentShareStoreChunkV2(shareId, 2, chunk2.toString('base64url'), ttl, assertContext),
-      documentShareStoreChunkV2(shareId, 3, chunk3.toString('base64url'), ttl, assertContext)
-    ]);
+    // The claim RPC may serialize writes on a shared database lock. Do not overlap
+    // document claims, even across logical chunks; a failed claim stops the sequence.
+    if (await documentShareStoreChunkV2(shareId, 0, chunk0.toString('base64url'), ttl, assertContext) !== true) documentErrorV464('SHARE_STORAGE_FAILED', 503);
+    if (await documentShareStoreChunkV2(shareId, 1, chunk1.toString('base64url'), ttl, assertContext) !== true) documentErrorV464('SHARE_STORAGE_FAILED', 503);
+    if (await documentShareStoreChunkV2(shareId, 2, chunk2.toString('base64url'), ttl, assertContext) !== true) documentErrorV464('SHARE_STORAGE_FAILED', 503);
+    if (await documentShareStoreChunkV2(shareId, 3, chunk3.toString('base64url'), ttl, assertContext) !== true) documentErrorV464('SHARE_STORAGE_FAILED', 503);
     assertContext();
-    if (claimed.length !== 4 || claimed[0] !== true || claimed[1] !== true || claimed[2] !== true || claimed[3] !== true) documentErrorV464('SHARE_STORAGE_FAILED', 503);
     const manifest = {
       version: DOCUMENT_SHARE_FILE_VERSION_V1, share_id: shareId, file_sha256: fileSha,
       file_bytes: fileBytes.length, expires_at: expiresAt, chunk_count: DOCUMENT_SHARE_FILE_CHUNK_COUNT_V1,
