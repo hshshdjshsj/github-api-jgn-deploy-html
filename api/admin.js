@@ -3702,62 +3702,61 @@ async function documentShareStorageClaimV1(key, record, ttl, stage, index) {
   return accepted;
 }
 
-// Keep the atomic claim for each immutable document key. Large ciphertext is
-// written through the existing owner-scoped state compare-and-set contract,
-// rather than issuing up to twelve separate 60 KiB claims for one chunk.
-// Legacy split records remain readable by documentShareReadChunkV2.
+// Store each immutable V2 part using the existing owner-scoped insert-only
+// contract (ignore duplicates, return representation), also used for document
+// records in the invoice service. Never PATCH a large ciphertext record.
+// The original atomic manifest claim remains the publication barrier.
 async function documentShareStoreChunkV2(shareId, index, ciphertext, ttl, assertContext) {
   assertContext();
   const key = documentShareFileChunkKeyV1(shareId, index);
   if (typeof ciphertext !== 'string' || ciphertext.length > Math.ceil(DOCUMENT_SHARE_FILE_CHUNK_BYTES_V1 * 4 / 3)
-      || !/^[A-Za-z0-9_-]*$/.test(ciphertext)) documentErrorV464('SHARE_FILE_INVALID', 503);
-  const record = { version: DOCUMENT_SHARE_FILE_CHUNK_VERSION_V1, share_id: shareId, index, ciphertext };
-  if (ciphertext.length <= DOCUMENT_SHARE_FILE_PART_CHARS_V2) {
-    const accepted = await documentShareStorageClaimV1(key, record, ttl, 'chunk', index);
+      || !/^[A-Za-z0-9_-]*$/.test(ciphertext) || !Number.isSafeInteger(ttl) || ttl < 60 || ttl > ENROLLMENT_SECONDS) documentErrorV464('SHARE_FILE_INVALID', 503);
+  const count = Math.max(1, Math.ceil(ciphertext.length / DOCUMENT_SHARE_FILE_PART_CHARS_V2));
+  if (count > 12) documentErrorV464('SHARE_FILE_INVALID', 503);
+  const expiresAt = new Date(Date.now() + ttl * 1000).toISOString();
+  const insertPart = async part => {
     assertContext();
+    const partKey = part === 0 ? key : documentShareFilePartKeyV2(shareId, index, part);
+    const fragment = ciphertext.slice(part * DOCUMENT_SHARE_FILE_PART_CHARS_V2, (part + 1) * DOCUMENT_SHARE_FILE_PART_CHARS_V2);
+    const record = count === 1 ? { version: DOCUMENT_SHARE_FILE_CHUNK_VERSION_V1, share_id: shareId, index, ciphertext: fragment }
+      : part === 0 ? { version: DOCUMENT_SHARE_FILE_PARTS_VERSION_V2, share_id: shareId, index, part_count: count, ciphertext: fragment }
+      : { version: DOCUMENT_SHARE_FILE_PART_VERSION_V2, share_id: shareId, index, part, ciphertext: fragment };
+    const recordBytes = Buffer.byteLength(JSON.stringify(record), 'utf8');
+    if (recordBytes > 61000) documentErrorV464('SHARE_FILE_INVALID', 503);
+    const result = await dbFetch('/rest/v1/dirac_s2s_security?on_conflict=security_key&select=security_key,record_json,expires_at', {
+      method: 'POST', prefer: 'resolution=ignore-duplicates,return=representation',
+      body: { security_key: partKey, record_json: record, blocked_until_ms: 0, expires_at: expiresAt }
+    }, 'security');
+    assertContext();
+    const row = result && result.ok === true && Array.isArray(result.data) && result.data.length === 1 ? result.data[0] : null;
+    const actual = row && row.record_json;
+    const accepted = !!(row && row.security_key === partKey && Date.parse(String(row.expires_at || '')) === Date.parse(expiresAt)
+      && actual && typeof actual === 'object' && !Array.isArray(actual) && documentShareRecordOwnerValidV1(actual)
+      && stableJson(Object.fromEntries(Object.entries(actual).filter(([name]) => name !== '__dirac_storage_owner_v539'))) === stableJson(record));
+    if (!accepted) {
+      const data = result && result.data;
+      const databaseCode = data && typeof data === 'object' && typeof data.code === 'string'
+        && /^[A-Za-z0-9_]{1,40}$/.test(data.code) ? data.code : '';
+      documentDiagnosticLogV1('document_share_storage_insert_failed', { chunk_index: index, part_index: part,
+        storage_key_tag: digest(partKey).slice(0, 20), record_bytes: recordBytes,
+        rpc_status: Number(result && result.status || 0), rpc_error_code: databaseCode });
+    }
     return accepted;
-  }
-  // Claim only a small, invalid-as-PDF reservation; never expose a token until
-  // all chunks are confirmed and the original manifest claim has succeeded.
-  const pending = { version: 'dirac-document-share-pdf-chunk-pending-v3', share_id: shareId, index,
-    ciphertext_sha256: digest(ciphertext) };
-  const reserved = await documentShareStorageClaimV1(key, pending, ttl, 'chunk', index);
-  assertContext();
-  if (reserved !== true) return false;
-  const prior = await securityRead(key);
-  assertContext();
-  const exactRecord = (actual, expected) => {
-    if (!actual || typeof actual !== 'object' || Array.isArray(actual) || !documentShareRecordOwnerValidV1(actual)) return false;
-    const { __dirac_storage_owner_v539, ...value } = actual;
-    return stableJson(value) === stableJson(expected);
   };
-  const priorExpiry = Date.parse(String(prior && prior.expiresAt || ''));
-  if (!prior || prior.ok !== true || prior.found !== true || !exactRecord(prior.record, pending)
-      || !Number.isFinite(priorExpiry) || priorExpiry <= Date.now() + 1000) {
-    documentDiagnosticLogV1('document_share_storage_reservation_unconfirmed', { chunk_index: index, storage_key_tag: digest(key).slice(0, 20) });
-    return false;
-  }
-  // Change the compare-and-set value exactly once without extending retention.
-  const expiresAt = new Date(priorExpiry - 1).toISOString();
-  const stored = await dbFetch('/rest/v1/dirac_s2s_security?security_key=eq.' + encodeURIComponent(key)
-    + '&expires_at=eq.' + encodeURIComponent(prior.expiresAt)
-    + '&select=security_key,record_json,expires_at', {
-    method: 'PATCH', prefer: 'return=representation',
-    body: { security_key: key, record_json: record, expires_at: expiresAt }
-  }, 'security');
-  assertContext();
-  const confirmed = stored && stored.ok === true && Array.isArray(stored.data) && stored.data.length === 1 ? stored.data[0] : null;
-  const accepted = !!(confirmed && confirmed.security_key === key && Date.parse(String(confirmed.expires_at || '')) === priorExpiry - 1
-    && exactRecord(confirmed.record_json, record));
-  if (!accepted) {
-    const data = stored && stored.data;
-    const databaseCode = data && typeof data === 'object' && typeof data.code === 'string'
-      && /^[A-Za-z0-9_]{1,40}$/.test(data.code) ? data.code : '';
-    documentDiagnosticLogV1('document_share_storage_finalize_failed', { chunk_index: index,
-      storage_key_tag: digest(key).slice(0, 20), record_bytes: Buffer.byteLength(JSON.stringify(record), 'utf8'),
-      rpc_status: Number(stored && stored.status || 0), rpc_error_code: databaseCode });
-  }
-  return accepted;
+  // Each group contains at most four distinct immutable keys. All in-flight
+  // writes settle before returning; no subsequent group runs after a failure.
+  const insertGroup = async parts => {
+    assertContext();
+    const outcomes = await Promise.allSettled(parts.filter(part => part < count).map(insertPart));
+    assertContext();
+    const rejected = outcomes.find(outcome => outcome.status === 'rejected');
+    if (rejected) throw rejected.reason;
+    return outcomes.every(outcome => outcome.status === 'fulfilled' && outcome.value === true);
+  };
+  if (!await insertGroup([0,1,2,3])) return false;
+  if (count > 4 && !await insertGroup([4,5,6,7])) return false;
+  if (count > 8 && !await insertGroup([8,9,10,11])) return false;
+  return true;
 }
 
 async function documentShareStoreFileV1(shareId, fileBytes, fileSha, expiresAt, assertContext) {
@@ -3780,8 +3779,7 @@ async function documentShareStoreFileV1(shareId, fileBytes, fileSha, expiresAt, 
     const chunk1 = encrypted.subarray(DOCUMENT_SHARE_FILE_CHUNK_BYTES_V1, DOCUMENT_SHARE_FILE_CHUNK_BYTES_V1 * 2);
     const chunk2 = encrypted.subarray(DOCUMENT_SHARE_FILE_CHUNK_BYTES_V1 * 2, DOCUMENT_SHARE_FILE_CHUNK_BYTES_V1 * 3);
     const chunk3 = encrypted.subarray(DOCUMENT_SHARE_FILE_CHUNK_BYTES_V1 * 3, DOCUMENT_SHARE_FILE_CHUNK_BYTES_V1 * 4);
-    // The claim RPC may serialize writes on a shared database lock. Do not overlap
-    // document claims, even across logical chunks; a failed claim stops the sequence.
+    // Do not overlap logical chunks; a failed write stops the sequence.
     if (await documentShareStoreChunkV2(shareId, 0, chunk0.toString('base64url'), ttl, assertContext) !== true) documentErrorV464('SHARE_STORAGE_FAILED', 503);
     if (await documentShareStoreChunkV2(shareId, 1, chunk1.toString('base64url'), ttl, assertContext) !== true) documentErrorV464('SHARE_STORAGE_FAILED', 503);
     if (await documentShareStoreChunkV2(shareId, 2, chunk2.toString('base64url'), ttl, assertContext) !== true) documentErrorV464('SHARE_STORAGE_FAILED', 503);
