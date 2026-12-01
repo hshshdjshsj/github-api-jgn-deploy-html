@@ -597,7 +597,7 @@ function invoiceDocumentV440(data, identity, issuer) {
   const method = labels[String(tx.metadata && tx.metadata.midtrans_payment_type || '').toLowerCase()] || 'Sudah dibayar; metode belum tercatat';
   const legal = issuer || {}, missing = 'Belum dicantumkan';
   let website; try { website = new URL(identity.origin).hostname.replace(/^pt\./,''); } catch (_) { return invalid(); }
-  const careEmail = 'care@' + website;
+  const careEmail = 'pt@' + website;
   return {eligible:true,...(/^(cancelled|canceled|dibatalkan)$/i.test(String(row.order_status || '').trim())?{cancelled:true,cancelled_stamp_version:2}:{}),id:row.id,reference:domain ? 'DOM-'+String(row.id).slice(0,8).toUpperCase() : copy(row.order_id || row.id,253),date,currency:'IDR',total,orderStatus:status(row.order_status),paymentStatus:'Sudah dibayar',method,
     issuer:{name:'PT Dincorp Inovasi Asia',nib:invoiceLegalIdentifier(legal.nib,13,13)||missing,npwp:invoiceLegalIdentifier(legal.npwp,15,16)||missing,address:'GJ3X+HHH, RT.4/RW.1, Kedunggiling, Gelang, Kec. Tulangan, Kabupaten Sidoarjo, Jawa Timur 61273.',email:careEmail,phone:'0878-9252-3968'},
     buyer:{name:copy(row.customer_name,160,missing),email:copy(row.customer_email || (domain && row.owner_email),254,identity.email),phone:copy(domain?row.customer_whatsapp:row.customer_phone,80,missing),address:diracCompactAddressForDisplayV634(copy(row.shipping_address,600,missing))},
@@ -746,7 +746,7 @@ function invoiceLayout(doc){
   }
   function ensure(height){if(y+height>bodyBottom)page();if(y+height>bodyBottom)throw new Error('INVOICE_CONTENT_TOO_LONG');}
   page();
-  if(doc.cancelled===true){var cancellationCopy='Pesanan dibatalkan. Jangan membayar ulang. Untuk tindak lanjut atau pengembalian dana, hubungi WhatsApp +6287892523968 atau support@'+doc.website+' dengan nomor pesanan. Pengembalian dana memerlukan konfirmasi admin.',cancellationHeight=textHeight(cancellationCopy,1064,18,600)+28;ensure(cancellationHeight+80);rect(72,y,1096,cancellationHeight,'#fff0ee');label(cancellationCopy,88,y+14,1064,18,'#a52a38',600);y+=cancellationHeight+20;}
+  if(doc.cancelled===true){var cancellationCopy='Pesanan dibatalkan. Jangan membayar ulang. Untuk tindak lanjut atau pengembalian dana, hubungi WhatsApp +6287892523968 atau pt@'+doc.website+' dengan nomor pesanan. Pengembalian dana memerlukan konfirmasi admin.',cancellationHeight=textHeight(cancellationCopy,1064,18,600)+28;ensure(cancellationHeight+80);rect(72,y,1096,cancellationHeight,'#fff0ee');label(cancellationCopy,88,y+14,1064,18,'#a52a38',600);y+=cancellationHeight+20;}
   function tableHead(){rect(72,y,1096,43,navy);label('NO.',87,y+13,46,14,'#fffefd',700);label('DESKRIPSI PESANAN',145,y+13,503,14,'#fffefd',700);label('JML',682,y+13,66,14,'#fffefd',700,'right');label('HARGA SATUAN',779,y+13,180,14,'#fffefd',700,'right');label('JUMLAH',982,y+13,169,14,'#fffefd',700,'right');y+=43;}
   ensure(110);tableHead();
   doc.items.forEach(function(item,index){var title=text(item.title||item.domain_name,600)||'Item pesanan',quantity=item.quantity===undefined||item.quantity===null?'—':text(item.quantity,40),price=money(item.subtotal,doc.currency),unitPrice=money(item.unit_price,doc.currency);

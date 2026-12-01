@@ -1152,11 +1152,11 @@ function diracExecutiveEscalationAppendHtmlV380(value) {
 }
 
 function diracSupportEmailV250() {
-  return 'support@' + diracBaseDomainV250();
+  return 'pt@' + diracBaseDomainV250();
 }
 
 function diracCareEmailV250() {
-  return 'care@' + diracBaseDomainV250();
+  return 'pt@' + diracBaseDomainV250();
 }
 
 function diracUniversalRecoveryPrivateEnvNamesV250() {
@@ -15694,7 +15694,7 @@ async function customerSecuritySendLostPasskeyRecoveryEmail(to, fileName, fileBu
   if (customerSecurityRecoverySmtpConfig()) {
     return customerSecuritySendRecoveryEmailViaSmtp(email, fileName, fileBuffer, context);
   }
-  const from = String(process.env.DIRAC_RECOVERY_EMAIL_FROM || process.env.DIRAC_EMAIL_FROM || process.env.RESEND_FROM || ('PT Dincorp Inovasi Asia <no-reply@' + diracBaseDomainV250() + '>')).trim();
+  const from = String(process.env.DIRAC_RECOVERY_EMAIL_FROM || process.env.DIRAC_EMAIL_FROM || process.env.RESEND_FROM || ('PT Dincorp Inovasi Asia <pt@' + diracBaseDomainV250() + '>')).trim();
   const subject = 'PT Dincorp Inovasi Asia - PDF Pemulihan Passkey';
   const text = diracExecutiveEscalationAppendTextV380([
     'File recovery Passkey terenkripsi terlampir.',
@@ -50996,7 +50996,7 @@ async function customerSecuritySendLostPasskeyRecoveryLinkEmailV157(to, context 
   const recoveryLink = customerSecurityLostPasskeyOfficialEmailLinkV187(context);
   if (!recoveryLink) return { ok: false, status: 500, code: 'RECOVERY_EMAIL_LINK_INVALID', message: 'Link recovery resmi tidak valid.' };
   const emailContext = Object.assign({}, context, { recoveryLink });
-  const from = String(process.env.DIRAC_RECOVERY_EMAIL_FROM || process.env.DIRAC_EMAIL_FROM || process.env.RESEND_FROM || ('PT Dincorp Inovasi Asia <no-reply@' + diracBaseDomainV250() + '>')).trim();
+  const from = String(process.env.DIRAC_RECOVERY_EMAIL_FROM || process.env.DIRAC_EMAIL_FROM || process.env.RESEND_FROM || ('PT Dincorp Inovasi Asia <pt@' + diracBaseDomainV250() + '>')).trim();
   const subjectRef = crypto.createHash('sha256').update(recoveryLink, 'utf8').digest('hex').slice(0, 10).toUpperCase();
   const subject = 'PT Dincorp Inovasi Asia - Link Pemulihan Passkey [' + subjectRef + ']';
   const text = diracExecutiveEscalationAppendTextV380([

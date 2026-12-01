@@ -2602,11 +2602,11 @@ function securityResetValidateCommittedMailV342(record, commitId) {
 }
 
 function diracSupportEmailV250() {
-  return 'support@' + diracBaseDomainV250();
+  return 'pt@' + diracBaseDomainV250();
 }
 
 function diracCareEmailV250() {
-  return 'care@' + diracBaseDomainV250();
+  return 'pt@' + diracBaseDomainV250();
 }
 
 function diracSmtpHeaderImageUrlV332() {

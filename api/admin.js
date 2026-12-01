@@ -1436,7 +1436,7 @@ function mailOriginParts(origin) {
     const host = String(url.hostname || '').toLowerCase(); base = host.startsWith('pt.') ? host.slice(3) : host;
     if (url.protocol !== 'https:' || !base || !validDomain(base)) return { actionUrl: '', bannerUrl: '', supportEmail: '', careEmail: '', siteUrl: '' };
   }
-  return { actionUrl: 'https://pt.' + base + '/admin.html', bannerUrl: 'https://' + base + '/headerstp.webp', supportEmail: 'support@' + base, careEmail: 'care@' + base, siteUrl: 'https://' + base + '/' };
+  return { actionUrl: 'https://pt.' + base + '/admin.html', bannerUrl: 'https://' + base + '/headerstp.webp', supportEmail: 'pt@' + base, careEmail: 'pt@' + base, siteUrl: 'https://' + base + '/' };
 }
 
 function adminSocialGridHtml() {
