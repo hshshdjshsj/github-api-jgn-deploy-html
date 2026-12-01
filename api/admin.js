@@ -1710,13 +1710,19 @@ function documentMailMoneyV1(value, currency) {
 function documentMailDateV1(value) {
   return value ? new Date(value + 'T12:00:00Z').toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '—';
 }
+function documentQuantityLabelV1(item) {
+  const unit = item.unit;
+  if (/^1\s+(?:buah|pcs|unit|set|pasang|botol|kit|kemasan|vial|rol|pack|box|tube|lembar|strip|tests?|panel|cups?|pak|paket|karton|dus|sachet|tabung|ampul)$/i.test(unit)) return item.quantity + ' ' + unit.replace(/^1\s+/, '');
+  if (/^\d+(?:[.,]\d+)?\s+\S/.test(unit)) return item.quantity === 1 ? unit : item.quantity + ' × (' + unit + ')';
+  return item.quantity + ' ' + unit;
+}
 function documentMailPlainTextV1(details) {
   const optionalItems = !['invoice','proforma','quotation','delivery','handover','purchase'].includes(details.kind);
   const lines = [details.title + ' · ' + details.reference, 'Tanggal: ' + documentMailDateV1(details.date), 'Pelanggan: ' + details.recipient];
   if (details.customerReference) lines.push('Referensi pelanggan: ' + details.customerReference);
   if (details.items.length) {
     lines.push('', 'RINCIAN PRODUK / JASA');
-    details.items.forEach((item, index) => lines.push((index + 1) + '. ' + item.description + ' | ' + item.quantity + ' ' + item.unit + (optionalItems ? '' : ' | ' + documentMailMoneyV1(item.price, details.currency) + ' | ' + documentMailMoneyV1(item.total, details.currency))));
+    details.items.forEach((item, index) => lines.push((index + 1) + '. ' + item.description + ' | ' + documentQuantityLabelV1(item) + (optionalItems ? '' : ' | ' + documentMailMoneyV1(item.price, details.currency) + ' | ' + documentMailMoneyV1(item.total, details.currency))));
     if (!optionalItems && !['delivery', 'handover'].includes(details.kind)) lines.push('Subtotal: ' + documentMailMoneyV1(details.subtotal, details.currency), 'Diskon: ' + documentMailMoneyV1(details.discount, details.currency), 'Ongkos kirim: ' + documentMailMoneyV1(details.shipping, details.currency), 'PPN: ' + documentMailMoneyV1(details.tax, details.currency), 'TOTAL: ' + documentMailMoneyV1(details.total, details.currency));
   }
   if ((!details.items.length || optionalItems) && details.kind === 'receipt') {
@@ -1742,7 +1748,7 @@ function documentMailDetailsHtmlV1(details) {
   const meta = [['Jenis dokumen', details.title], ['Nomor dokumen', details.reference], ['Tanggal', documentMailDateV1(details.date)], ['Pelanggan', details.recipient], ['Referensi pelanggan', details.customerReference], ['Email penerima', details.email]].filter(pair => pair[1]);
   let body = section('RINCIAN DOKUMEN') + table(meta.map(pair => field(pair[0], pair[1])).join(''));
   if (details.items.length) {
-    const rows = details.items.map((item, index) => row('<div style="font-size:15px;line-height:1.55;font-weight:700;color:#f4f6f9!important;-webkit-text-fill-color:#f4f6f9!important">' + String(index + 1) + '. ' + text(item.description) + '</div><div style="margin-top:5px;font-size:13px;line-height:1.6;color:#c5ccd6!important;-webkit-text-fill-color:#c5ccd6!important">' + (item.productCode ? 'Kode: ' + text(item.productCode) + '<br>' : '') + 'Jumlah: ' + text(item.quantity + ' ' + item.unit) + (optionalItems ? '' : '<br>Harga satuan: ' + text(documentMailMoneyV1(item.price, details.currency)) + '<br><strong>Total item: ' + text(documentMailMoneyV1(item.total, details.currency)) + '</strong>') + '</div>')).join('');
+    const rows = details.items.map((item, index) => row('<div style="font-size:15px;line-height:1.55;font-weight:700;color:#f4f6f9!important;-webkit-text-fill-color:#f4f6f9!important">' + String(index + 1) + '. ' + text(item.description) + '</div><div style="margin-top:5px;font-size:13px;line-height:1.6;color:#c5ccd6!important;-webkit-text-fill-color:#c5ccd6!important">' + (item.productCode ? 'Kode: ' + text(item.productCode) + '<br>' : '') + 'Jumlah: ' + text(documentQuantityLabelV1(item)) + (optionalItems ? '' : '<br>Harga satuan: ' + text(documentMailMoneyV1(item.price, details.currency)) + '<br><strong>Total item: ' + text(documentMailMoneyV1(item.total, details.currency)) + '</strong>') + '</div>')).join('');
     body += section('Rincian produk / jasa') + table(rows);
     if (!optionalItems && !['delivery', 'handover'].includes(details.kind)) body += section('RINGKASAN NILAI') + table([['Subtotal',details.subtotal],['Diskon',details.discount],['Ongkos kirim',details.shipping],['PPN',details.tax],['Total',details.total]].map(pair => field(pair[0], documentMailMoneyV1(pair[1], details.currency))).join(''));
   }
